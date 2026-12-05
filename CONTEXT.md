@@ -22,30 +22,30 @@ displaying CV and projects. Blog section planned but not yet live. Stateless —
 no persistent volume; the Docker image is the sole source of truth.
 
 ### Vaultwarden
-Self-hosted password manager at `vault.henga.dev`. The only stateful homelab
-service. Its data lives at `/opt/homelab/data/vaultwarden` on the host and is
-the sole target of the backup strategy. User registrations are disabled —
-single-user instance.
+Self-hosted password manager at `vault.henga.dev`. Its data lives at
+`/opt/homelab/data/vaultwarden` on the host and is backed up nightly. User
+registrations are disabled — single-user instance.
 
-**WebSocket routing (do not remove):** The Caddyfile routes
-`/notifications/hub` to port `3012` on the Vaultwarden container *before* the
-catch-all reverse proxy to port `80`. This is required for real-time vault sync
-across clients. Removing or reordering that route breaks sync silently — clients
-fall back to polling without any visible error.
+**WebSocket sync:** since Vaultwarden 1.31.0, WebSocket notifications
+(`/notifications/hub`) are served on the main HTTP port: Caddy's single
+`reverse_proxy vaultwarden:80` upgrades them. There is no separate port
+`3012` route any more; do not add one back.
 
 ### Caddy
 Reverse proxy and TLS termination layer. Listens on ports 80/443 and routes
-inbound traffic to backend containers over the `proxy` Docker network. Handles
-automatic HTTPS via Let's Encrypt. The `Caddyfile` is the authoritative list of
-exposed services and their subdomains.
+inbound traffic to backend containers over the `internal` Docker network.
+Handles automatic HTTPS via Let's Encrypt. The `Caddyfile` is the
+authoritative list of HTTP services and their subdomains; RustDesk, which is
+not HTTP, is the one service that publishes its own ports.
 
 ### Backup
-Nightly encrypted backup of Vaultwarden data, Anki data, and the Infisical
-and GlitchTip Postgres databases (runs at 03:00 via cron inside the
-`vaultwarden-backup` container). Flow: Vaultwarden/Anki are `tar`'d;
-Infisical and GlitchTip are `pg_dump`'d and gzipped — all then go through
-GPG symmetric encryption (passphrase) → upload to S3, and are pruned after
-30 days by the script itself. The S3 bucket (`homelab-backups-henga-575`, eu-west-3) has
+Nightly encrypted backup (03:00, cron inside the `vaultwarden-backup`
+container, script `docker/backup/backup.sh`). Flow: the Vaultwarden, Anki,
+Woodpecker and RustDesk data directories are `tar`'d; the Infisical and
+GlitchTip Postgres databases are `pg_dump`'d and gzipped — all then go
+through GPG symmetric encryption (passphrase) → upload to S3, and are pruned
+after 30 days by the script itself. A new service's name must be added to
+the prune regex in `backup.sh`, or its backups are never pruned. The S3 bucket (`homelab-backups-henga-575`, eu-west-3) has
 versioning, SSE-AES256, and a lifecycle
 rule (90-day expiration on current objects as a safety net behind the
 script's own pruning, 30-day expiration on noncurrent versions so deleted
@@ -54,10 +54,11 @@ dedicated IAM user (`homelab-vaultwarden-backup`) scoped to that bucket
 handles credentials for every backup; it predates Infisical and keeps
 its original name.
 
-On a fresh deploy, Ansible auto-restores the latest backup from S3 if the
-Vaultwarden data directory is empty. Infisical has no equivalent restore
-automation yet — same as Anki, its backup is one-directional until a
-service needs restore.
+On a deploy, `deploy.yml` restores the latest backup from S3 into each of
+the Vaultwarden, Anki, Woodpecker, RustDesk and Infisical data directories
+that is empty (Infisical's dump is piped into a freshly started
+`infisical-db`). GlitchTip has no restore automation: restore it by hand
+(`zcat … | psql`).
 
 ### Infisical
 Self-hosted secrets manager at `secrets.henga.dev` (image `infisical/infisical:latest`).
@@ -110,11 +111,48 @@ user exists:
 organization, a project per Germinal environment, and copy each DSN into
 Infisical `germinal` → `<env>` → `/sentry` `SENTRY_DSN`.
 
+### RustDesk
+Self-hosted RustDesk server (OSS) at `rustdesk.henga.dev`, for remote
+desktop between the user's own machines. `hbbs` (ID/rendezvous, 21115/tcp,
+21116/tcp+udp) and `hbbr` (relay, 21117/tcp) publish their own ports: the
+protocol is not HTTP, so neither Caddy nor Cloudflare's proxy can carry it.
+The web client ports (21118/21119) stay closed. Its DNS record is A only (no
+AAAA) and its firewall rules IPv4 only: on IPv6 Docker's proxy would hide
+the client's address and break hole punching. Both containers sit on their
+own `rustdesk` network, not `internal`.
+
+**Key pair (do not rotate):** `id_ed25519` / `id_ed25519.pub` in
+`/opt/homelab/data/rustdesk` are the server's identity; clients are set up
+with the public key. hbbs generates them on first start and rejects clients
+with another key by default; hbbr enforces the key only because it runs
+with `-k _`. They are backed up nightly and restored by Ansible on a fresh
+server; never regenerate or commit them.
+
+**Relay name resolved at start:** hbbs resolves `rustdesk.henga.dev` once
+when it starts and silently drops the relay if the name does not resolve,
+so the DNS record must exist before the containers first start.
+
+### Woodpecker CI
+CI server at `ci.henga.dev` (GitHub OAuth, SQLite at
+`/opt/homelab/data/woodpecker`, backed up nightly). The agent runs pipelines
+on this host's Docker daemon, so builds share the VPS's RAM and disk; an
+hourly cron in `deploy.yml` prunes the images they leave. Pipelines can
+publish files to `/opt/homelab/data/releases`, which Caddy serves at
+`releases.henga.dev`. It builds other projects; it does not deploy this
+repo.
+
+### Registry
+Private OCI registry (Zot) at `registry.henga.dev` for cluo's images. Caddy
+admits only the cluo VPS and this host; accounts are written by `deploy.yml`.
+Images are rebuilt from source, so its data is not backed up. `make
+deploy-registry` updates it alone.
+
 ### Deploy
-The full service deployment cycle, triggered by `make deploy` or automatically
-by GitHub Actions on push to `main`. Runs the Ansible `deploy.yml` playbook,
-which syncs compose files, templates the `.env`, pulls images, and starts
-containers.
+The full service deployment cycle, run by hand with `make deploy` (no CI
+deploys this repo). Runs the Ansible `deploy.yml` playbook, which restores
+empty data directories from S3, syncs compose files and config, templates
+the `.env`, pulls images, and starts containers. Terraform changes
+(firewall, DNS) are applied separately, before the deploy that needs them.
 
 ---
 
@@ -126,7 +164,6 @@ containers.
 | Configuration | Ansible (`setup.yml`) | Server hardening, Docker install, deploy user |
 | Deployment | Ansible (`deploy.yml`) | Compose files, env vars, image pulls, container lifecycle |
 | Runtime | Docker Compose | All service containers |
-| CI/CD | GitHub Actions | Runs `make deploy` on push to `main` |
 
 ### VPS
 - Provider: Hetzner Cloud
@@ -139,11 +176,16 @@ containers.
 ### Domain
 - `henga.dev` — managed in Cloudflare, Terraform-provisioned DNS records
 - Root (`henga.dev`) proxied through Cloudflare CDN → Portfolio
-- `vault.henga.dev` — direct DNS (not proxied) → Vaultwarden
+- Every subdomain (`vault`, `anki`, `anki-api`, `links`, `leviosa`, `ci`,
+  `releases`, `secrets`, `grafana`, `errors`, `ingest`, `registry`,
+  `rustdesk`) is an A record, DNS only (not proxied), to the VPS
 
 ### Docker Networks
-- `internal` — bridge network; service-to-service communication, not exposed
-- `proxy` — external network; Caddy uses this to reach backend containers
+- `internal` — bridge network shared by Caddy and every HTTP service;
+  service-to-service communication, not exposed
+- `rustdesk` — bridge network for `rustdesk-hbbs` and `rustdesk-hbbr` alone
+- `proxy` — external network created by `deploy.yml`; Caddy is attached to
+  it, but no homelab service uses it
 
 ---
 
@@ -154,9 +196,13 @@ containers.
 | `homelab-caddy` | `caddy:2-alpine` | `:80`, `:443` | `caddy_data`, `caddy_config` volumes |
 | `homelab-vaultwarden` | `vaultwarden/server:latest` | `vault.henga.dev` | `/opt/homelab/data/vaultwarden` |
 | `homelab-portfolio` | `henga/portfolio:latest` | `henga.dev` | none |
-| `homelab-anki` | `ankicommunity/anki-sync-server:latest` | `anki.henga.dev` | `/opt/homelab/data/anki` |
+| `homelab-anki` | local build (`docker/anki/`, `anki` from pip) | `anki.henga.dev` | `/opt/homelab/data/anki` |
 | `homelab-anki-api` | local build (`docker/anki-api/`) | `anki-api.henga.dev` | `/opt/homelab/data/anki` (shared with anki) |
-| `homelab-backup` | `alpine:3.19` | — (internal cron) | reads Vaultwarden and Anki data read-only, dumps Infisical's Postgres |
+| `homelab-backup` | `alpine:3.19` | — (internal cron) | reads Vaultwarden, Anki, Woodpecker and RustDesk data read-only, dumps Infisical's and GlitchTip's Postgres |
+| `homelab-leviosa-demo` | `henga/leviosa:frontend-latest` | `leviosa.henga.dev` | none (mock data) |
+| `homelab-woodpecker-server` | `woodpeckerci/woodpecker-server:v3` | `ci.henga.dev` | `/opt/homelab/data/woodpecker` |
+| `homelab-woodpecker-agent` | `woodpeckerci/woodpecker-agent:v3` | — (internal) | none (uses the host's Docker socket) |
+| `homelab-zot` | `ghcr.io/project-zot/zot-linux-amd64` | `registry.henga.dev` | `/opt/homelab/data/zot` (not backed up) |
 | `homelab-infisical` | `infisical/infisical:latest` | `secrets.henga.dev` | none (state lives in infisical-db/infisical-redis) |
 | `homelab-infisical-db` | `postgres:14-alpine` | — (internal) | `/opt/homelab/data/infisical-db` |
 | `homelab-infisical-redis` | `redis:7-alpine` (AOF) | — (internal) | `/opt/homelab/data/infisical-redis` |
@@ -166,6 +212,8 @@ containers.
 | `homelab-grafana` | `grafana/grafana` | `grafana.henga.dev` | `grafana_data` volume (config provisioned from the repo) |
 | `homelab-glitchtip` | `glitchtip/glitchtip` | `errors.henga.dev` | none (state in glitchtip-db) |
 | `homelab-glitchtip-db` | `postgres:14-alpine` | — (internal) | `/opt/homelab/data/glitchtip-db` (nightly `pg_dump`) |
+| `homelab-rustdesk-hbbs` | `rustdesk/rustdesk-server` | `rustdesk.henga.dev` 21115-21116/tcp, 21116/udp | `/opt/homelab/data/rustdesk` (key pair + peer DB, nightly backup) |
+| `homelab-rustdesk-hbbr` | `rustdesk/rustdesk-server` | `rustdesk.henga.dev` 21117/tcp | `/opt/homelab/data/rustdesk` (shared with hbbs) |
 
 ---
 
@@ -173,6 +221,8 @@ containers.
 
 1. Add the service to `/home/henga/Documents/projects/homelab/docker/docker-compose.yml`
 2. Add a Caddy block in `docker/Caddyfile` with a new subdomain of `henga.dev`
+   (HTTP services only; a non-HTTP service like RustDesk publishes its own
+   ports and gets a rule in `hcloud_firewall.homelab` instead)
 3. Add a Cloudflare DNS record in `terraform/main.tf` pointing to the VPS IP
 4. If the service needs secrets, add them to `ansible/templates/env.j2`
 5. If the service is stateful, extend the backup strategy
@@ -188,6 +238,15 @@ make deploy   # Deploy all services (Ansible deploy.yml)
 make ssh      # SSH into server
 make logs     # Stream Docker logs from server
 make update   # Pull latest images and restart (without full Ansible run)
-make reload-portfolio  # Pull latest portfolio image only
+make deploy-portfolio   # Build, push and restart the portfolio
+make reload-portfolio   # Pull latest portfolio image only
+make rebuild-anki-api   # Rebuild and restart anki-api
+make deploy-demos       # Pull latest demo image, restart leviosa-demo
+make reload-woodpecker  # Copy the compose file, restart woodpecker-server alone
+make deploy-registry    # Install or update the registry alone
 make destroy  # Tear down all Terraform-managed infrastructure
 ```
+
+`make init` applies with `-auto-approve` and rewrites the backup
+credentials in `.env`: on the existing server, change infrastructure with
+`terraform plan -out=<file>`, review, then `terraform apply <file>`.
