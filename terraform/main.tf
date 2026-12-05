@@ -45,6 +45,20 @@ resource "hcloud_firewall" "homelab" {
     port       = "443"
     source_ips = ["0.0.0.0/0", "::/0"]
   }
+  # RustDesk (docker-compose.yml): 21115 NAT test, 21116 ID and hole
+  # punching (TCP and UDP), 21117 relay. IPv4 only, like its DNS record.
+  rule {
+    direction  = "in"
+    protocol   = "tcp"
+    port       = "21115-21117"
+    source_ips = ["0.0.0.0/0"]
+  }
+  rule {
+    direction  = "in"
+    protocol   = "udp"
+    port       = "21116"
+    source_ips = ["0.0.0.0/0"]
+  }
 
   apply_to {
     label_selector = "homelab"
@@ -302,6 +316,19 @@ resource "cloudflare_record" "ingest" {
   provider = cloudflare.homelab
   zone_id  = var.cloudflare_zone_id
   name     = "ingest"
+  value    = hcloud_server.homelab.ipv4_address
+  type     = "A"
+  ttl      = 300
+  proxied  = false
+}
+
+# DNS only: RustDesk is not HTTP, so Cloudflare's proxy cannot carry it. No
+# AAAA record: Docker would hide an IPv6 client's address and break hole
+# punching.
+resource "cloudflare_record" "rustdesk" {
+  provider = cloudflare.homelab
+  zone_id  = var.cloudflare_zone_id
+  name     = "rustdesk"
   value    = hcloud_server.homelab.ipv4_address
   type     = "A"
   ttl      = 300

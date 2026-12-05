@@ -51,6 +51,16 @@
         group: deploy
         mode: "0750"
 
+    # Holds id_ed25519, the RustDesk server's private key: root only (both
+    # RustDesk containers run as root).
+    - name: Create rustdesk data directory
+      ansible.builtin.file:
+        path: /opt/homelab/data/rustdesk
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
     - name: Create releases data directory
       ansible.builtin.file:
         path: /opt/homelab/data/releases
@@ -303,6 +313,82 @@
             - "/tmp/{{ latest_woodpecker_backup.stdout | trim }}"
             - "/tmp/{{ latest_woodpecker_backup.stdout | trim | regex_replace('\\.gpg$', '') }}"
           when: latest_woodpecker_backup.stdout | trim != ""
+
+    # =========================================================================
+    # RustDesk restore (skipped when data directory already has content).
+    # Must run before the containers start: without the key pair, hbbs would
+    # generate a new one and every client would have to be reconfigured.
+    # =========================================================================
+    - name: Check if RustDesk data directory is empty
+      ansible.builtin.find:
+        paths: /opt/homelab/data/rustdesk
+        file_type: any
+      register: rustdesk_data_contents
+
+    - name: Restore RustDesk from S3 backup
+      when: rustdesk_data_contents.matched == 0
+      block:
+        - name: Find latest RustDesk backup in S3
+          ansible.builtin.shell:
+            cmd: >
+              aws s3 ls s3://{{ backup_s3_bucket }}/
+              | grep 'rustdesk_'
+              | awk '{print $4}'
+              | sort
+              | tail -1
+          environment:
+            AWS_ACCESS_KEY_ID: "{{ backup_aws_access_key_id }}"
+            AWS_SECRET_ACCESS_KEY: "{{ backup_aws_secret_access_key }}"
+            AWS_DEFAULT_REGION: "{{ aws_default_region }}"
+          register: latest_rustdesk_backup
+          changed_when: false
+
+        - name: Log notice when no backup found in S3
+          ansible.builtin.debug:
+            msg: "No RustDesk backup found in S3, starting fresh (hbbs will generate a new key pair)"
+          when: latest_rustdesk_backup.stdout | trim == ""
+
+        - name: Download latest RustDesk backup from S3
+          ansible.builtin.command:
+            cmd: >
+              aws s3 cp
+              s3://{{ backup_s3_bucket }}/{{ latest_rustdesk_backup.stdout | trim }}
+              /tmp/{{ latest_rustdesk_backup.stdout | trim }}
+          environment:
+            AWS_ACCESS_KEY_ID: "{{ backup_aws_access_key_id }}"
+            AWS_SECRET_ACCESS_KEY: "{{ backup_aws_secret_access_key }}"
+            AWS_DEFAULT_REGION: "{{ aws_default_region }}"
+          when: latest_rustdesk_backup.stdout | trim != ""
+          changed_when: true
+
+        - name: Decrypt RustDesk backup
+          ansible.builtin.shell:
+            cmd: >
+              echo "{{ backup_passphrase }}" |
+              gpg --batch --yes --passphrase-fd 0
+              --decrypt
+              --output /tmp/{{ latest_rustdesk_backup.stdout | trim | regex_replace('\.gpg$', '') }}
+              /tmp/{{ latest_rustdesk_backup.stdout | trim }}
+          when: latest_rustdesk_backup.stdout | trim != ""
+          no_log: true
+          changed_when: true
+
+        - name: Extract RustDesk backup to data directory
+          ansible.builtin.command:
+            cmd: >
+              tar -xzf /tmp/{{ latest_rustdesk_backup.stdout | trim | regex_replace('\.gpg$', '') }}
+              -C /opt/homelab/data/rustdesk
+          when: latest_rustdesk_backup.stdout | trim != ""
+          changed_when: true
+
+        - name: Remove temporary backup files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - "/tmp/{{ latest_rustdesk_backup.stdout | trim }}"
+            - "/tmp/{{ latest_rustdesk_backup.stdout | trim | regex_replace('\\.gpg$', '') }}"
+          when: latest_rustdesk_backup.stdout | trim != ""
 
     - name: Copy docker-compose.yml to server
       ansible.builtin.copy:

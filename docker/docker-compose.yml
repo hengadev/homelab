@@ -78,6 +78,7 @@ services:
       - /opt/homelab/data/vaultwarden:/data:ro
       - /opt/homelab/data/anki:/anki-data:ro
       - /opt/homelab/data/woodpecker:/woodpecker-data:ro
+      - /opt/homelab/data/rustdesk:/rustdesk-data:ro
       - ./backup.sh:/backup.sh:ro
     environment:
       # Map dedicated backup IAM credentials to standard AWS env vars inside the container
@@ -346,8 +347,59 @@ services:
     networks:
       - internal
 
+  # ===========================================================================
+  # RustDesk server (rustdesk.henga.dev): hbbs is the ID/rendezvous server,
+  # hbbr relays a session when the two peers cannot connect directly. Not
+  # HTTP, so not behind Caddy: both publish their own ports, opened in the
+  # Hetzner firewall (terraform/main.tf). 21118/21119 (web client) stay
+  # closed.
+  #
+  # id_ed25519 in the data directory is the server's identity: clients are
+  # configured with its public key (id_ed25519.pub). hbbs generates it on
+  # first start; it is backed up and restored, never regenerated or
+  # committed. hbbs enforces the key by default; hbbr only with `-k _`,
+  # without which anyone could relay through it.
+  #
+  # Own network, not `internal`: they need no other service, and no other
+  # service needs them. The DNS record is A only: Docker would hide an IPv6
+  # client's address behind its proxy and break hole punching.
+  # ===========================================================================
+  rustdesk-hbbs:
+    image: rustdesk/rustdesk-server:1.1.16
+    container_name: homelab-rustdesk-hbbs
+    mem_limit: 64m
+    command: hbbs -r rustdesk.${DOMAIN}:21117
+    ports:
+      - "21115:21115"
+      - "21116:21116"
+      - "21116:21116/udp"
+    volumes:
+      - /opt/homelab/data/rustdesk:/root
+    restart: unless-stopped
+    networks:
+      - rustdesk
+
+  # Starts after hbbs so it reads the key hbbs wrote instead of writing its
+  # own on a first start.
+  rustdesk-hbbr:
+    image: rustdesk/rustdesk-server:1.1.16
+    container_name: homelab-rustdesk-hbbr
+    mem_limit: 64m
+    command: hbbr -k _
+    ports:
+      - "21117:21117"
+    volumes:
+      - /opt/homelab/data/rustdesk:/root
+    depends_on:
+      - rustdesk-hbbs
+    restart: unless-stopped
+    networks:
+      - rustdesk
+
 networks:
   internal:
+    driver: bridge
+  rustdesk:
     driver: bridge
   proxy:
     external: true

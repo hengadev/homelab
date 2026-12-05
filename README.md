@@ -71,6 +71,7 @@ Production-ready, fully reproducible homelab infrastructure deployed with a sing
    - Grafana (dashboards, alerts): `https://grafana.yourdomain.com`
    - GlitchTip (error tracking): `https://errors.yourdomain.com`
    - Metrics/logs push endpoint (agents only): `https://ingest.yourdomain.com`
+   - RustDesk server (remote desktop, not a web page): `rustdesk.yourdomain.com`, see [RustDesk Client Setup](#rustdesk-client-setup)
 
 ## Environment Variables
 
@@ -139,6 +140,25 @@ docker compose start vaultwarden
 3. Use `ADMIN_TOKEN` from `.env`
 4. Disable user registrations (already set via env var)
 5. Create your account
+
+## RustDesk Client Setup
+
+The RustDesk server (`hbbs` + `hbbr`) listens on 21115-21117/tcp and
+21116/udp, outside Caddy. Apply the Terraform changes (firewall rules + DNS
+record) before the first `make deploy`: hbbs resolves
+`rustdesk.yourdomain.com` once, at start, and drops the relay if the name
+does not resolve yet.
+
+In each RustDesk client, under Settings → Network → ID/Relay server:
+
+- **ID server**: `rustdesk.yourdomain.com`
+- **Relay server**: `rustdesk.yourdomain.com`
+- **Key**: the server's public key, printed by
+  `make ssh` then `sudo cat /opt/homelab/data/rustdesk/id_ed25519.pub`
+
+The key pair in `/opt/homelab/data/rustdesk` is the server's identity: it is
+in the nightly backup and restored on a fresh server. Never delete,
+regenerate or commit it; a new key means reconfiguring every client.
 
 ## Upgrading to Remote Terraform State
 

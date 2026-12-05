@@ -63,6 +63,7 @@ echo "${LOG_PREFIX} Starting backup"
 backup_service "vaultwarden" "/data"
 backup_service "anki" "/anki-data"
 backup_service "woodpecker" "/woodpecker-data"
+backup_service "rustdesk" "/rustdesk-data"
 backup_postgres "infisical" "infisical-db" "infisical" "infisical" "${INFISICAL_DB_PASSWORD}"
 backup_postgres "glitchtip" "glitchtip-db" "glitchtip" "glitchtip" "${GLITCHTIP_DB_PASSWORD}"
 
@@ -71,7 +72,7 @@ echo "${LOG_PREFIX} Pruning old backups..."
 CUTOFF_DATE=$(date -d @$(( $(date +%s) - 30*86400 )) +%Y%m%d)
 aws s3 ls "s3://${BACKUP_S3_BUCKET}/" | while read -r line; do
     FILE_NAME=$(echo "$line" | awk '{print $4}')
-    FILE_DATE=$(echo "${FILE_NAME}" | sed -n 's/\(vaultwarden\|anki\|woodpecker\|infisical\|glitchtip\)_\([0-9]\{8\}\)_.*/\2/p')
+    FILE_DATE=$(echo "${FILE_NAME}" | sed -n 's/\(vaultwarden\|anki\|woodpecker\|rustdesk\|infisical\|glitchtip\)_\([0-9]\{8\}\)_.*/\2/p')
     if [ -n "$FILE_DATE" ] && [ "$FILE_DATE" -lt "$CUTOFF_DATE" ]; then
         echo "${LOG_PREFIX} Deleting old backup: ${FILE_NAME}"
         aws s3 rm "s3://${BACKUP_S3_BUCKET}/${FILE_NAME}"
