@@ -79,7 +79,7 @@ services:
       - /opt/homelab/data/anki:/anki-data:ro
       - /opt/homelab/data/woodpecker:/woodpecker-data:ro
       - /opt/homelab/data/rustdesk:/rustdesk-data:ro
-      - /opt/homelab/data/missions:/missions-data:ro
+      - /opt/homelab/data/atelier:/atelier-data:ro
       - ./backup.sh:/backup.sh:ro
     environment:
       # Map dedicated backup IAM credentials to standard AWS env vars inside the container
@@ -104,39 +104,39 @@ services:
     networks:
       - internal
 
-  # Missions (admin.henga.dev): Gary's back office and the Client portal
+  # Atelier (atelier.henga.dev): Gary's back office and the Client portal
   # (hengadev/missions). The image is built on Gary's machine and loaded here
-  # by `make deploy-missions`; it is in no registry, so it is never pulled.
+  # by `make deploy-atelier`; it is in no registry, so it is never pulled.
   # Runs as distroless nonroot (uid 65532), which owns the data directory:
   # db/ (live SQLite), snapshot/ (nightly VACUUM INTO at 02:30 UTC, the only
   # copy backed up) and files/ (uploaded PDFs). /api/leads answers on this
   # network only (the portfolio's contact form); Caddy refuses it outside.
-  missions:
-    image: missions:latest
+  atelier:
+    image: atelier:latest
     pull_policy: never
-    container_name: homelab-missions
+    container_name: homelab-atelier
     mem_limit: 192m
     volumes:
-      - /opt/homelab/data/missions:/data
+      - /opt/homelab/data/atelier:/data
     environment:
-      - ORIGIN=https://admin.${DOMAIN}
+      - ORIGIN=https://atelier.${DOMAIN}
       # Caddy is the only hop and sets X-Forwarded-For to the visitor's IP.
       - ADDRESS_HEADER=X-Forwarded-For
       - XFF_DEPTH=1
-      - ADMIN_SETUP_TOKEN=${MISSIONS_ADMIN_SETUP_TOKEN}
-      - MISSIONS_INTAKE_SECRET=${MISSIONS_INTAKE_SECRET}
+      - ADMIN_SETUP_TOKEN=${ATELIER_ADMIN_SETUP_TOKEN}
+      - ATELIER_INTAKE_SECRET=${ATELIER_INTAKE_SECRET}
       - SMTP_HOST=smtp.zoho.eu
       - SMTP_PORT=587
-      - SMTP_USER=${MISSIONS_SMTP_USER}
-      - SMTP_PASSWORD=${MISSIONS_SMTP_PASSWORD}
-      - SMTP_FROM=${MISSIONS_SMTP_FROM}
-      - SMTP_FROM_NAME=${MISSIONS_SMTP_FROM_NAME}
-      - SMTP_REPLY_TO=${MISSIONS_SMTP_REPLY_TO}
-      - SMTP_BCC=${MISSIONS_SMTP_BCC}
-      - VAPID_PUBLIC_KEY=${MISSIONS_VAPID_PUBLIC_KEY}
-      - VAPID_PRIVATE_KEY=${MISSIONS_VAPID_PRIVATE_KEY}
-      - VAPID_SUBJECT=${MISSIONS_VAPID_SUBJECT}
-      - TOTP_ENCRYPTION_KEY=${MISSIONS_TOTP_ENCRYPTION_KEY}
+      - SMTP_USER=${ATELIER_SMTP_USER}
+      - SMTP_PASSWORD=${ATELIER_SMTP_PASSWORD}
+      - SMTP_FROM=${ATELIER_SMTP_FROM}
+      - SMTP_FROM_NAME=${ATELIER_SMTP_FROM_NAME}
+      - SMTP_REPLY_TO=${ATELIER_SMTP_REPLY_TO}
+      - SMTP_BCC=${ATELIER_SMTP_BCC}
+      - VAPID_PUBLIC_KEY=${ATELIER_VAPID_PUBLIC_KEY}
+      - VAPID_PRIVATE_KEY=${ATELIER_VAPID_PRIVATE_KEY}
+      - VAPID_SUBJECT=${ATELIER_VAPID_SUBJECT}
+      - TOTP_ENCRYPTION_KEY=${ATELIER_TOTP_ENCRYPTION_KEY}
     restart: unless-stopped
     networks:
       - internal

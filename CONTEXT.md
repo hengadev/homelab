@@ -41,7 +41,7 @@ not HTTP, is the one service that publishes its own ports.
 ### Backup
 Nightly encrypted backup (03:00, cron inside the `vaultwarden-backup`
 container, script `docker/backup/backup.sh`). Flow: the Vaultwarden, Anki,
-Woodpecker and RustDesk data directories are `tar`'d (for Missions, only its
+Woodpecker and RustDesk data directories are `tar`'d (for Atelier, only its
 `snapshot/` and `files/`, never the live database); the Infisical and
 GlitchTip Postgres databases are `pg_dump`'d and gzipped — all then go
 through GPG symmetric encryption (passphrase) → upload to S3, and are pruned
@@ -56,9 +56,9 @@ handles credentials for every backup; it predates Infisical and keeps
 its original name.
 
 On a deploy, `deploy.yml` restores the latest backup from S3 into each of
-the Vaultwarden, Anki, Woodpecker, RustDesk, Missions and Infisical data
+the Vaultwarden, Anki, Woodpecker, RustDesk, Atelier and Infisical data
 directories that is empty (Infisical's dump is piped into a freshly started
-`infisical-db`; Missions' snapshot is copied to `db/missions.db`). GlitchTip has no restore automation: restore it by hand
+`infisical-db`; Atelier' snapshot is copied to `db/atelier.db`). GlitchTip has no restore automation: restore it by hand
 (`zcat … | psql`).
 
 ### Infisical
@@ -142,22 +142,22 @@ publish files to `/opt/homelab/data/releases`, which Caddy serves at
 `releases.henga.dev`. It builds other projects; it does not deploy this
 repo.
 
-### Missions
-Gary's back office and Client portal at `admin.henga.dev` (repo
+### Atelier
+Gary's back office and Client portal at `atelier.henga.dev` (repo
 `hengadev/missions`, SvelteKit + SQLite). Its image is in no registry:
-`make deploy-missions` builds it in the missions repo (`make build`, which
+`make deploy-atelier` builds it in the atelier repo (`make build`, which
 runs that repo's checks), streams it over SSH into the server's Docker
-(`docker save | docker load`), then runs the `missions`-tagged tasks of
+(`docker save | docker load`), then runs the `atelier`-tagged tasks of
 `deploy.yml` and recreates the container (`pull_policy: never`, so `docker
 compose pull` skips it). On a new server, run it before `make deploy`, whose
-`docker compose up` needs the image. Data in `/opt/homelab/data/missions`,
+`docker compose up` needs the image. Data in `/opt/homelab/data/atelier`,
 owned by uid 65532 (distroless nonroot): `db/` live SQLite, `snapshot/`
 nightly `VACUUM INTO` at 02:30 UTC (the only database copy backed up),
 `files/` uploaded PDFs. `POST /api/leads` (the portfolio's Lead intake,
-bearer `MISSIONS_INTAKE_SECRET`) is called on the internal network at
-`http://missions:3000/api/leads`; Caddy answers 404 for it from outside.
+bearer `ATELIER_INTAKE_SECRET`) is called on the internal network at
+`http://atelier:3000/api/leads`; Caddy answers 404 for it from outside.
 The blackbox exporter probes `/healthz`; alerts in the Grafana folder
-Missions. Secrets: `MISSIONS_*` in `.env`.
+Atelier. Secrets: `ATELIER_*` in `.env`.
 
 ### Registry
 Private OCI registry (Zot) at `registry.henga.dev` for cluo's images. Caddy
@@ -194,7 +194,7 @@ the `.env`, pulls images, and starts containers. Terraform changes
 ### Domain
 - `henga.dev` — managed in Cloudflare, Terraform-provisioned DNS records
 - Root (`henga.dev`) proxied through Cloudflare CDN → Portfolio
-- Every subdomain (`admin`, `vault`, `anki`, `anki-api`, `links`, `leviosa`, `ci`,
+- Every subdomain (`atelier`, `vault`, `anki`, `anki-api`, `links`, `leviosa`, `ci`,
   `releases`, `secrets`, `grafana`, `errors`, `ingest`, `registry`,
   `rustdesk`) is an A record, DNS only (not proxied), to the VPS
 
@@ -216,8 +216,8 @@ the `.env`, pulls images, and starts containers. Terraform changes
 | `homelab-portfolio` | `henga/portfolio:latest` | `henga.dev` | none |
 | `homelab-anki` | local build (`docker/anki/`, `anki` from pip) | `anki.henga.dev` | `/opt/homelab/data/anki` |
 | `homelab-anki-api` | local build (`docker/anki-api/`) | `anki-api.henga.dev` | `/opt/homelab/data/anki` (shared with anki) |
-| `homelab-backup` | `alpine:3.19` | — (internal cron) | reads Vaultwarden, Anki, Woodpecker, RustDesk and Missions data read-only, dumps Infisical's and GlitchTip's Postgres |
-| `homelab-missions` | `missions:latest` (loaded by `make deploy-missions`) | `admin.henga.dev` | `/opt/homelab/data/missions` (snapshot + files, nightly backup) |
+| `homelab-backup` | `alpine:3.19` | — (internal cron) | reads Vaultwarden, Anki, Woodpecker, RustDesk and Atelier data read-only, dumps Infisical's and GlitchTip's Postgres |
+| `homelab-atelier` | `atelier:latest` (loaded by `make deploy-atelier`) | `atelier.henga.dev` | `/opt/homelab/data/atelier` (snapshot + files, nightly backup) |
 | `homelab-leviosa-demo` | `henga/leviosa:frontend-latest` | `leviosa.henga.dev` | none (mock data) |
 | `homelab-woodpecker-server` | `woodpeckerci/woodpecker-server:v3` | `ci.henga.dev` | `/opt/homelab/data/woodpecker` |
 | `homelab-woodpecker-agent` | `woodpeckerci/woodpecker-agent:v3` | — (internal) | none (uses the host's Docker socket) |
