@@ -8,7 +8,10 @@
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options nosniff
         X-Frame-Options DENY
-        Referrer-Policy no-referrer
+        # same-origin, not no-referrer: under no-referrer browsers send
+        # `Origin: null` on form posts, and SvelteKit refuses them as
+        # cross-site (the /contact form failed with a 403).
+        Referrer-Policy same-origin
         Permissions-Policy "geolocation=(), microphone=(), camera=()"
     }
 }
@@ -87,7 +90,8 @@ atelier.{$DOMAIN} {
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options nosniff
         X-Frame-Options DENY
-        Referrer-Policy no-referrer
+        # same-origin: see the root site; no-referrer broke every form post.
+        Referrer-Policy same-origin
         Permissions-Policy "geolocation=(), microphone=(), camera=()"
     }
 }
