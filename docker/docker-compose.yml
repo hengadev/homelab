@@ -105,7 +105,7 @@ services:
       - internal
 
   # Atelier (atelier.henga.dev): Gary's back office and the Client portal
-  # (hengadev/missions). The image is built on Gary's machine and loaded here
+  # (hengadev/atelier). The image is built on Gary's machine and loaded here
   # by `make deploy-atelier`; it is in no registry, so it is never pulled.
   # Runs as distroless nonroot (uid 65532), which owns the data directory:
   # db/ (live SQLite), snapshot/ (nightly VACUUM INTO at 02:30 UTC, the only

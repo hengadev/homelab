@@ -5,7 +5,7 @@ export
 
 SERVER_IP    := $(shell cd terraform && terraform output -raw server_ip 2>/dev/null)
 PORTFOLIO_DIR ?= $(HOME)/Documents/projects/portfolio
-ATELIER_DIR  ?= $(HOME)/Documents/projects/missions
+ATELIER_DIR  ?= $(HOME)/Documents/projects/atelier
 
 ANSIBLE_VARS = -e domain=$(DOMAIN) \
                -e admin_token=$(ADMIN_TOKEN) \

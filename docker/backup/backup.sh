@@ -37,7 +37,7 @@ backup_service() {
 # Atelier: the nightly snapshot (VACUUM INTO at 02:30 UTC) and the uploaded
 # files, never db/, the live database whose WAL a tar could catch half
 # written. files/ appears with the first upload, so only existing parts go in.
-backup_missions() {
+backup_atelier() {
     SRC_DIR="/atelier-data"
     if [ ! -f "${SRC_DIR}/snapshot/atelier.db" ]; then
         echo "${LOG_PREFIX} No Atelier snapshot yet, skipping Atelier"
@@ -94,7 +94,7 @@ backup_service "vaultwarden" "/data"
 backup_service "anki" "/anki-data"
 backup_service "woodpecker" "/woodpecker-data"
 backup_service "rustdesk" "/rustdesk-data"
-backup_missions
+backup_atelier
 backup_postgres "infisical" "infisical-db" "infisical" "infisical" "${INFISICAL_DB_PASSWORD}"
 backup_postgres "glitchtip" "glitchtip-db" "glitchtip" "glitchtip" "${GLITCHTIP_DB_PASSWORD}"
 
