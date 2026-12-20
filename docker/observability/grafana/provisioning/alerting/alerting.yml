@@ -471,3 +471,61 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "{{ if lt $values.A.Value 0.0 }}No backup heartbeat has ever reached Grafana (agent not running, or no backup has succeeded since it started){{ else }}No successful Leviosa backup for {{ humanize $values.A.Value }} hours{{ end }}"
+
+  - orgId: 1
+    name: missions
+    folder: Missions
+    interval: 1m
+    rules:
+      # ── Seen from outside (blackbox, admin.henga.dev/healthz) ────────────
+      - uid: missions-site-down
+        title: Missions site down
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: victoriametrics
+            model:
+              refId: A
+              instant: true
+              expr: min by (env, instance) (probe_success{app="missions"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        for: 2m
+        noDataState: Alerting
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.instance }} has not answered 200 for 2 minutes"
+
+      - uid: missions-tls-expiry
+        title: Missions TLS certificate expiring
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: victoriametrics
+            model:
+              refId: A
+              instant: true
+              expr: min by (env, instance) ((probe_ssl_earliest_cert_expiry{app="missions"} - time()) / 86400)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [14] }
+        for: 1h
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "The certificate served for {{ $labels.instance }} expires in {{ humanize $values.A.Value }} days"

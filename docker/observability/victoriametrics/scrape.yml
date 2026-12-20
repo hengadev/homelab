@@ -29,6 +29,11 @@ scrape_configs:
         labels:
           app: leviosa
           env: staging
+      # Missions on this host (admin.henga.dev): 200 while the database answers.
+      - targets: [https://admin.henga.dev/healthz]
+        labels:
+          app: missions
+          env: prod
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
