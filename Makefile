@@ -1,10 +1,11 @@
-.PHONY: help init setup deploy update destroy ssh logs generate-tfvars generate-inventory deploy-portfolio reload-portfolio rebuild-anki-api deploy-demos deploy-registry reload-woodpecker
+.PHONY: help init setup deploy update destroy ssh logs generate-tfvars generate-inventory deploy-portfolio reload-portfolio rebuild-anki-api deploy-demos deploy-registry reload-woodpecker deploy-missions
 
 include .env
 export
 
 SERVER_IP    := $(shell cd terraform && terraform output -raw server_ip 2>/dev/null)
 PORTFOLIO_DIR ?= $(HOME)/Documents/projects/portfolio
+MISSIONS_DIR  ?= $(HOME)/Documents/projects/missions
 
 ANSIBLE_VARS = -e domain=$(DOMAIN) \
                -e admin_token=$(ADMIN_TOKEN) \
@@ -39,7 +40,19 @@ ANSIBLE_VARS = -e domain=$(DOMAIN) \
                -e glitchtip_db_password=$(GLITCHTIP_DB_PASSWORD) \
                -e glitchtip_secret_key=$(GLITCHTIP_SECRET_KEY) \
                -e registry_ci_password=$(REGISTRY_CI_PASSWORD) \
-               -e registry_vps_password=$(REGISTRY_VPS_PASSWORD)
+               -e registry_vps_password=$(REGISTRY_VPS_PASSWORD) \
+               -e missions_admin_setup_token=$(MISSIONS_ADMIN_SETUP_TOKEN) \
+               -e missions_intake_secret=$(MISSIONS_INTAKE_SECRET) \
+               -e missions_smtp_user=$(MISSIONS_SMTP_USER) \
+               -e missions_smtp_password=$(MISSIONS_SMTP_PASSWORD) \
+               -e missions_smtp_from=$(MISSIONS_SMTP_FROM) \
+               -e 'missions_smtp_from_name=$(MISSIONS_SMTP_FROM_NAME)' \
+               -e missions_smtp_reply_to=$(MISSIONS_SMTP_REPLY_TO) \
+               -e missions_smtp_bcc=$(MISSIONS_SMTP_BCC) \
+               -e missions_vapid_public_key=$(MISSIONS_VAPID_PUBLIC_KEY) \
+               -e missions_vapid_private_key=$(MISSIONS_VAPID_PRIVATE_KEY) \
+               -e missions_vapid_subject=$(MISSIONS_VAPID_SUBJECT) \
+               -e missions_totp_encryption_key=$(MISSIONS_TOTP_ENCRYPTION_KEY)
 
 # SSH_PUBLIC_KEY contains spaces so it must be passed via a vars file, not -e
 ANSIBLE_SSH_VARS_FILE := /tmp/homelab_ssh_vars.yml
@@ -141,4 +154,16 @@ reload-woodpecker: ## Copy the compose file and restart the Woodpecker server al
 deploy-registry: generate-inventory ## Install or update the registry (registry.henga.dev) alone
 	$(write-ssh-vars)
 	@ansible-playbook -i ansible/inventory/hosts.yml ansible/deploy.yml --tags registry $(ANSIBLE_VARS) --extra-vars @$(ANSIBLE_SSH_VARS_FILE)
+	@rm -f $(ANSIBLE_SSH_VARS_FILE)
+
+# Missions' image is in no registry: built here (`make build` in the missions
+# repo runs its checks first), streamed to the server's Docker over SSH, then
+# the `missions` tasks of deploy.yml sync config and .env, restore an empty
+# data directory from S3 and recreate the container. On a new server, run it
+# before `make deploy`, whose `docker compose up` needs the image present.
+deploy-missions: generate-inventory ## Build the Missions image, load it on the server and restart Missions
+	@$(MAKE) -C $(MISSIONS_DIR) build
+	@docker save missions:latest | gzip | ssh -i $(SSH_PRIVATE_KEY_PATH) deploy@$(SERVER_IP) "gunzip | docker load"
+	$(write-ssh-vars)
+	@ansible-playbook -i ansible/inventory/hosts.yml ansible/deploy.yml --tags missions $(ANSIBLE_VARS) --extra-vars @$(ANSIBLE_SSH_VARS_FILE)
 	@rm -f $(ANSIBLE_SSH_VARS_FILE)

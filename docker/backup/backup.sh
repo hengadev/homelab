@@ -34,6 +34,36 @@ backup_service() {
     rm -f "${ARCHIVE}" "${ENCRYPTED}"
 }
 
+# Missions: the nightly snapshot (VACUUM INTO at 02:30 UTC) and the uploaded
+# files, never db/, the live database whose WAL a tar could catch half
+# written. files/ appears with the first upload, so only existing parts go in.
+backup_missions() {
+    SRC_DIR="/missions-data"
+    if [ ! -f "${SRC_DIR}/snapshot/missions.db" ]; then
+        echo "${LOG_PREFIX} No Missions snapshot yet, skipping Missions"
+        return 0
+    fi
+    PARTS="snapshot"
+    [ -d "${SRC_DIR}/files" ] && PARTS="${PARTS} files"
+    ARCHIVE="/tmp/missions_${TIMESTAMP}.tar.gz"
+    ENCRYPTED="${ARCHIVE}.gpg"
+
+    echo "${LOG_PREFIX} Compressing missions data..."
+    # shellcheck disable=SC2086 # PARTS is a list of fixed directory names
+    tar -czf "${ARCHIVE}" -C "${SRC_DIR}" ${PARTS}
+
+    echo "${LOG_PREFIX} Encrypting missions backup..."
+    echo "${BACKUP_PASSPHRASE}" | gpg --batch --yes --passphrase-fd 0 \
+        --symmetric --cipher-algo AES256 \
+        --output "${ENCRYPTED}" "${ARCHIVE}"
+
+    echo "${LOG_PREFIX} Uploading missions backup to S3..."
+    aws s3 cp "${ENCRYPTED}" "s3://${BACKUP_S3_BUCKET}/$(basename "${ENCRYPTED}")" \
+        --storage-class STANDARD_IA
+
+    rm -f "${ARCHIVE}" "${ENCRYPTED}"
+}
+
 backup_postgres() {
     NAME="$1"
     HOST="$2"
@@ -64,6 +94,7 @@ backup_service "vaultwarden" "/data"
 backup_service "anki" "/anki-data"
 backup_service "woodpecker" "/woodpecker-data"
 backup_service "rustdesk" "/rustdesk-data"
+backup_missions
 backup_postgres "infisical" "infisical-db" "infisical" "infisical" "${INFISICAL_DB_PASSWORD}"
 backup_postgres "glitchtip" "glitchtip-db" "glitchtip" "glitchtip" "${GLITCHTIP_DB_PASSWORD}"
 
@@ -72,7 +103,7 @@ echo "${LOG_PREFIX} Pruning old backups..."
 CUTOFF_DATE=$(date -d @$(( $(date +%s) - 30*86400 )) +%Y%m%d)
 aws s3 ls "s3://${BACKUP_S3_BUCKET}/" | while read -r line; do
     FILE_NAME=$(echo "$line" | awk '{print $4}')
-    FILE_DATE=$(echo "${FILE_NAME}" | sed -n 's/\(vaultwarden\|anki\|woodpecker\|rustdesk\|infisical\|glitchtip\)_\([0-9]\{8\}\)_.*/\2/p')
+    FILE_DATE=$(echo "${FILE_NAME}" | sed -n 's/\(vaultwarden\|anki\|woodpecker\|rustdesk\|missions\|infisical\|glitchtip\)_\([0-9]\{8\}\)_.*/\2/p')
     if [ -n "$FILE_DATE" ] && [ "$FILE_DATE" -lt "$CUTOFF_DATE" ]; then
         echo "${LOG_PREFIX} Deleting old backup: ${FILE_NAME}"
         aws s3 rm "s3://${BACKUP_S3_BUCKET}/${FILE_NAME}"

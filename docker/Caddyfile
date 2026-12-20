@@ -73,6 +73,25 @@ leviosa.{$DOMAIN} {
     }
 }
 
+admin.{$DOMAIN} {
+    # Missions. /api/leads is the portfolio's Lead intake: it is called over
+    # the internal network only, so it does not exist from outside. `route`
+    # keeps the 404 ahead of reverse_proxy. No body limit here: the app caps
+    # requests at 11 MB (BODY_SIZE_LIMIT, PDF uploads up to 10 MB).
+    route {
+        respond /api/leads 404
+        respond /api/leads/* 404
+        reverse_proxy missions:3000
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    }
+}
+
 ci.{$DOMAIN} {
     reverse_proxy woodpecker-server:8000
     header {

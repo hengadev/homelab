@@ -61,6 +61,17 @@
         group: root
         mode: "0700"
 
+    # Missions runs as distroless nonroot (uid/gid 65532) and never chowns
+    # its data itself, so asserting the owner on every run is safe.
+    - name: Create missions data directory
+      ansible.builtin.file:
+        path: /opt/homelab/data/missions
+        state: directory
+        owner: "65532"
+        group: "65532"
+        mode: "0750"
+      tags: [missions]
+
     - name: Create releases data directory
       ansible.builtin.file:
         path: /opt/homelab/data/releases
@@ -390,6 +401,94 @@
             - "/tmp/{{ latest_rustdesk_backup.stdout | trim | regex_replace('\\.gpg$', '') }}"
           when: latest_rustdesk_backup.stdout | trim != ""
 
+    # =========================================================================
+    # Missions restore (skipped when the data directory already has content).
+    # The archive holds snapshot/ and files/ (backup.sh never takes the live
+    # database): the snapshot becomes the live database before Missions starts.
+    # =========================================================================
+    - name: Check if Missions data directory is empty
+      ansible.builtin.find:
+        paths: /opt/homelab/data/missions
+        file_type: any
+      register: missions_data_contents
+      tags: [missions]
+
+    - name: Restore Missions from S3 backup
+      when: missions_data_contents.matched == 0
+      tags: [missions]
+      block:
+        - name: Find latest Missions backup in S3
+          ansible.builtin.shell:
+            cmd: >
+              aws s3 ls s3://{{ backup_s3_bucket }}/
+              | grep 'missions_'
+              | awk '{print $4}'
+              | sort
+              | tail -1
+          environment:
+            AWS_ACCESS_KEY_ID: "{{ backup_aws_access_key_id }}"
+            AWS_SECRET_ACCESS_KEY: "{{ backup_aws_secret_access_key }}"
+            AWS_DEFAULT_REGION: "{{ aws_default_region }}"
+          register: latest_missions_backup
+          changed_when: false
+
+        - name: Log notice when no backup found in S3
+          ansible.builtin.debug:
+            msg: "No Missions backup found in S3, starting fresh (create the Admin at /setup)"
+          when: latest_missions_backup.stdout | trim == ""
+
+        - name: Download latest Missions backup from S3
+          ansible.builtin.command:
+            cmd: >
+              aws s3 cp
+              s3://{{ backup_s3_bucket }}/{{ latest_missions_backup.stdout | trim }}
+              /tmp/{{ latest_missions_backup.stdout | trim }}
+          environment:
+            AWS_ACCESS_KEY_ID: "{{ backup_aws_access_key_id }}"
+            AWS_SECRET_ACCESS_KEY: "{{ backup_aws_secret_access_key }}"
+            AWS_DEFAULT_REGION: "{{ aws_default_region }}"
+          when: latest_missions_backup.stdout | trim != ""
+          changed_when: true
+
+        - name: Decrypt Missions backup
+          ansible.builtin.shell:
+            cmd: >
+              echo "{{ backup_passphrase }}" |
+              gpg --batch --yes --passphrase-fd 0
+              --decrypt
+              --output /tmp/{{ latest_missions_backup.stdout | trim | regex_replace('\.gpg$', '') }}
+              /tmp/{{ latest_missions_backup.stdout | trim }}
+          when: latest_missions_backup.stdout | trim != ""
+          no_log: true
+          changed_when: true
+
+        - name: Extract Missions backup to data directory
+          ansible.builtin.command:
+            cmd: >
+              tar -xzf /tmp/{{ latest_missions_backup.stdout | trim | regex_replace('\.gpg$', '') }}
+              -C /opt/homelab/data/missions
+          when: latest_missions_backup.stdout | trim != ""
+          changed_when: true
+
+        - name: Make the snapshot the live Missions database
+          ansible.builtin.shell:
+            cmd: >
+              mkdir -p /opt/homelab/data/missions/db &&
+              cp /opt/homelab/data/missions/snapshot/missions.db
+              /opt/homelab/data/missions/db/missions.db &&
+              chown -R 65532:65532 /opt/homelab/data/missions
+          when: latest_missions_backup.stdout | trim != ""
+          changed_when: true
+
+        - name: Remove temporary backup files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - "/tmp/{{ latest_missions_backup.stdout | trim }}"
+            - "/tmp/{{ latest_missions_backup.stdout | trim | regex_replace('\\.gpg$', '') }}"
+          when: latest_missions_backup.stdout | trim != ""
+
     - name: Copy docker-compose.yml to server
       ansible.builtin.copy:
         src: ../docker/docker-compose.yml
@@ -397,7 +496,7 @@
         owner: deploy
         group: deploy
         mode: "0644"
-      tags: [registry]
+      tags: [registry, missions]
 
     - name: Create anki build directory
       ansible.builtin.file:
@@ -446,6 +545,7 @@
         mode: "0644"
         directory_mode: "0755"
       notify: Restart observability containers
+      tags: [missions]
 
     - name: Copy Caddyfile to server
       ansible.builtin.copy:
@@ -455,7 +555,7 @@
         group: deploy
         mode: "0644"
       notify: Restart Caddy container
-      tags: [registry]
+      tags: [registry, missions]
 
     # =========================================================================
     # Registry (registry.henga.dev): `make deploy-registry` runs only the
@@ -547,6 +647,7 @@
         group: deploy
         mode: "0755"
       notify: Restart backup container
+      tags: [missions]
 
     - name: Template .env file to server
       ansible.builtin.template:
@@ -555,6 +656,17 @@
         owner: deploy
         group: deploy
         mode: "0600"
+      tags: [missions]
+
+    # `make deploy-missions` (tag `missions`) has just loaded a new image:
+    # recreate Missions with it, and the backup container, whose mounts include
+    # the Missions data directory. A full deploy starts both with the rest.
+    - name: Start Missions
+      ansible.builtin.command:
+        cmd: docker compose up -d --no-deps missions vaultwarden-backup
+        chdir: /opt/homelab
+      changed_when: true
+      tags: [never, missions]
 
     # =========================================================================
     # Infisical Postgres restore (skipped when the DB data directory already

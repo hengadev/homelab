@@ -260,6 +260,19 @@ resource "cloudflare_record" "ci" {
   proxied  = false
 }
 
+# Missions (Gary's back office and the Client portal). Not proxied, like the
+# other subdomains: Caddy holds the certificate and sees the visitor's IP,
+# which the app's login rate limit relies on.
+resource "cloudflare_record" "admin" {
+  provider = cloudflare.homelab
+  zone_id  = var.cloudflare_zone_id
+  name     = "admin"
+  value    = hcloud_server.homelab.ipv4_address
+  type     = "A"
+  ttl      = 300
+  proxied  = false
+}
+
 resource "cloudflare_record" "releases" {
   provider = cloudflare.homelab
   zone_id  = var.cloudflare_zone_id
