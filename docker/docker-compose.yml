@@ -37,7 +37,13 @@ services:
     container_name: homelab-portfolio
     environment:
       - COMING_SOON=false
-      - BREVO_API_KEY=${BREVO_API_KEY}
+      # The contact form sends Leads and call bookings to Atelier over the
+      # internal network, with Atelier's intake secret.
+      - ATELIER_URL=http://atelier:3000
+      - ATELIER_INTAKE_SECRET=${ATELIER_INTAKE_SECRET}
+      # Caddy names the visitor in X-Real-IP (Cloudflare's CF-Connecting-IP):
+      # the key of the booking rate limit.
+      - ADDRESS_HEADER=X-Real-IP
     restart: unless-stopped
     networks:
       - internal

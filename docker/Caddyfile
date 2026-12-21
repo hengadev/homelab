@@ -1,9 +1,27 @@
 {
     email {$ADMIN_EMAIL}
+    servers {
+        # henga.dev is proxied by Cloudflare: from its edges only
+        # (https://www.cloudflare.com/ips/, checked 2026-12-21), the visitor
+        # is the CF-Connecting-IP header. Everyone else is the peer address,
+        # so the header cannot be forged by going around Cloudflare.
+        trusted_proxies static \
+            173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 \
+            141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 \
+            197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 \
+            104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 \
+            2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 \
+            2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+        client_ip_headers CF-Connecting-IP
+    }
 }
 
 {$DOMAIN} {
-    reverse_proxy portfolio:3000
+    # X-Real-IP: the visitor (see trusted_proxies), which keys the contact
+    # form's booking rate limit (ADDRESS_HEADER in the portfolio).
+    reverse_proxy portfolio:3000 {
+        header_up X-Real-IP {client_ip}
+    }
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options nosniff
@@ -22,7 +40,9 @@ links.{$DOMAIN} {
     @root path /
     rewrite @root /links?{query}
 
-    reverse_proxy portfolio:3000
+    reverse_proxy portfolio:3000 {
+        header_up X-Real-IP {client_ip}
+    }
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options nosniff
