@@ -1,4 +1,4 @@
-.PHONY: help init setup deploy update destroy ssh logs generate-tfvars generate-inventory deploy-portfolio reload-portfolio rebuild-anki-api deploy-demos deploy-registry reload-woodpecker deploy-atelier
+.PHONY: help init setup deploy update destroy ssh logs generate-tfvars generate-inventory deploy-portfolio reload-portfolio rebuild-anki-api deploy-demos deploy-registry reload-woodpecker deploy-atelier unlock
 
 include .env
 export
@@ -53,6 +53,11 @@ ANSIBLE_VARS = -e domain=$(DOMAIN) \
                -e atelier_vapid_subject=$(ATELIER_VAPID_SUBJECT) \
                -e atelier_totp_encryption_key=$(ATELIER_TOTP_ENCRYPTION_KEY)
 
+# One SSH agent for this Makefile, so there is no `eval $(ssh-agent)` to
+# remember: `unlock` starts it and asks the key's passphrase, at most once an
+# hour. Ansible has no terminal to ask for it itself.
+SSH_AUTH_SOCK := $(or $(XDG_RUNTIME_DIR),$(HOME)/.ssh)/homelab-agent.sock
+
 # SSH_PUBLIC_KEY contains spaces so it must be passed via a vars file, not -e
 ANSIBLE_SSH_VARS_FILE := /tmp/homelab_ssh_vars.yml
 
@@ -83,6 +88,12 @@ generate-inventory: ## Generate Ansible inventory from Terraform output
 	@echo "      ansible_user: deploy" >> ansible/inventory/hosts.yml
 	@echo "      ansible_ssh_private_key_file: $(SSH_PRIVATE_KEY_PATH)" >> ansible/inventory/hosts.yml
 	@echo "      ansible_ssh_common_args: '-o StrictHostKeyChecking=accept-new'" >> ansible/inventory/hosts.yml
+
+setup deploy deploy-portfolio reload-portfolio update ssh logs rebuild-anki-api deploy-demos reload-woodpecker deploy-registry deploy-atelier: unlock
+
+unlock: ## Unlock the server's SSH key for an hour (runs by itself before the others)
+	@ssh-add -l >/dev/null 2>&1; [ $$? -ne 2 ] || { rm -f "$(SSH_AUTH_SOCK)"; ssh-agent -a "$(SSH_AUTH_SOCK)" -t 1h >/dev/null; }
+	@ssh-add -l >/dev/null 2>&1 || ssh-add $(SSH_PRIVATE_KEY_PATH)
 
 init: generate-tfvars ## Provision infrastructure (first time)
 	@echo "Initializing Terraform..."
