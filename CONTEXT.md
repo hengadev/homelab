@@ -153,9 +153,11 @@ compose pull` skips it). On a new server, run it before `make deploy`, whose
 `docker compose up` needs the image. Data in `/opt/homelab/data/atelier`,
 owned by uid 65532 (distroless nonroot): `db/` live SQLite, `snapshot/`
 nightly `VACUUM INTO` at 02:30 UTC (the only database copy backed up),
-`files/` uploaded PDFs. `POST /api/leads` (the portfolio's Lead intake,
-bearer `ATELIER_INTAKE_SECRET`) is called on the internal network at
-`http://atelier:3000/api/leads`; Caddy answers 404 for it from outside.
+`files/` uploaded PDFs. `/api/*` (the portfolio's Lead intake, free Slots
+and public booking, bearer `ATELIER_INTAKE_SECRET`) is called on the
+internal network at `http://atelier:3000/api/…`; Caddy answers 404 for it
+from outside. `/appel/<token>` (a Lead's booking page) and
+`/agenda/<token>.ics` (Gary's calendar feed) are public.
 The blackbox exporter probes `/healthz`; alerts in the Grafana folder
 Atelier. Secrets: `ATELIER_*` in `.env`.
 
