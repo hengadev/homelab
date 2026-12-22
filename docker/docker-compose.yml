@@ -143,6 +143,9 @@ services:
       - VAPID_PRIVATE_KEY=${ATELIER_VAPID_PRIVATE_KEY}
       - VAPID_SUBJECT=${ATELIER_VAPID_SUBJECT}
       - TOTP_ENCRYPTION_KEY=${ATELIER_TOTP_ENCRYPTION_KEY}
+      # Timestamp authorities dating the seal of each Signed copy (RFC 3161),
+      # tried in order: Sectigo's eIDAS-qualified service, then DigiCert.
+      - TSA_URL=http://timestamp.sectigo.com/qualified,http://timestamp.digicert.com
     restart: unless-stopped
     networks:
       - internal
