@@ -18,8 +18,9 @@ runs." New self-hosted services are always added here.
 
 ### Portfolio
 Personal website at `henga.dev`. A containerized app (image: `henga/portfolio`)
-displaying CV and projects. Blog section planned but not yet live. Stateless —
-no persistent volume; the Docker image is the sole source of truth.
+displaying CV, projects, experiments and a blog, whose posts are Markdown built
+into the image. Stateless — no persistent volume; the Docker image is the sole
+source of truth.
 
 ### Vaultwarden
 Self-hosted password manager at `vault.henga.dev`. Its data lives at
