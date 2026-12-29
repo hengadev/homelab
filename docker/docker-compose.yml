@@ -142,6 +142,7 @@ services:
       - VAPID_PUBLIC_KEY=${ATELIER_VAPID_PUBLIC_KEY}
       - VAPID_PRIVATE_KEY=${ATELIER_VAPID_PRIVATE_KEY}
       - VAPID_SUBJECT=${ATELIER_VAPID_SUBJECT}
+      - INVITE_EMAIL=${ATELIER_INVITE_EMAIL}
       - TOTP_ENCRYPTION_KEY=${ATELIER_TOTP_ENCRYPTION_KEY}
       # Timestamp authorities dating the seal of each Signed copy (RFC 3161),
       # tried in order: Sectigo's eIDAS-qualified service, then DigiCert.

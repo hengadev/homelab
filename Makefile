@@ -51,6 +51,7 @@ ANSIBLE_VARS = -e domain=$(DOMAIN) \
                -e atelier_vapid_public_key=$(ATELIER_VAPID_PUBLIC_KEY) \
                -e atelier_vapid_private_key=$(ATELIER_VAPID_PRIVATE_KEY) \
                -e atelier_vapid_subject=$(ATELIER_VAPID_SUBJECT) \
+               -e atelier_invite_email=$(INVITE_EMAIL) \
                -e atelier_totp_encryption_key=$(ATELIER_TOTP_ENCRYPTION_KEY)
 
 # One SSH agent for this Makefile, so there is no `eval $(ssh-agent)` to
